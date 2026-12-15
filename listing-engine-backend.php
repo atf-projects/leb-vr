@@ -70,3 +70,25 @@ function leb_activate() {
 function leb_deactivate() {
     flush_rewrite_rules();
 }
+
+/**
+ * Automatically migrate existing ls_property table columns on plugin update
+ * without creating new tables if they do not already exist.
+ */
+add_action( 'admin_init', 'leb_maybe_upgrade_db' );
+function leb_maybe_upgrade_db() {
+    if ( get_option( 'leb_db_version' ) === LEB_VERSION ) {
+        return;
+    }
+
+    global $wpdb;
+    $listings_table = $wpdb->prefix . 'ls_property';
+    $status         = leb_check_table_status( $listings_table );
+
+    if ( $status['exists'] && ! $status['rows_complete'] ) {
+        $handler = new LEB_Database_Handler();
+        $handler->create_or_repair_listings_table();
+    }
+
+    update_option( 'leb_db_version', LEB_VERSION );
+}

@@ -144,7 +144,7 @@ function leb_get_listings_schema() {
         status varchar(50) DEFAULT 'draft',
         host_email varchar(255) DEFAULT NULL,
         host_mobile_number varchar(50) DEFAULT NULL,
-        updated_at datetime DEFAULT '0000-00-00 00:00:00' NOT NULL,
+        updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY  (id)
     ) {$wpdb->get_charset_collate()};";
 }
@@ -221,28 +221,36 @@ function leb_check_table_status( $table_name ) {
     $rows_complete = false;
 
     if ( $exists ) {
-        $default_rows = leb_get_default_type_rows();
-
-        if ( empty( $default_rows ) ) {
-            // No defaults required → always considered complete.
-            $rows_complete = true;
+        if ( $table_name === $wpdb->prefix . 'ls_property' ) {
+            // Verify required v2.0+ columns exist on ls_property.
+            $columns = $wpdb->get_col( "SHOW COLUMNS FROM `{$table_name}`", 0 );
+            $rows_complete = is_array( $columns )
+                && in_array( 'host_email', $columns, true )
+                && in_array( 'host_mobile_number', $columns, true );
         } else {
-            // Verify each required slug exists.
-            $all_present = true;
-            foreach ( $default_rows as $row ) {
-                $slug_exists = $wpdb->get_var(
-                    $wpdb->prepare(
-                        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                        "SELECT COUNT(*) FROM `{$table_name}` WHERE slug = %s",
-                        $row['slug']
-                    )
-                );
-                if ( ! $slug_exists ) {
-                    $all_present = false;
-                    break;
+            $default_rows = leb_get_default_type_rows();
+
+            if ( empty( $default_rows ) ) {
+                // No defaults required → always considered complete.
+                $rows_complete = true;
+            } else {
+                // Verify each required slug exists.
+                $all_present = true;
+                foreach ( $default_rows as $row ) {
+                    $slug_exists = $wpdb->get_var(
+                        $wpdb->prepare(
+                            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                            "SELECT COUNT(*) FROM `{$table_name}` WHERE slug = %s",
+                            $row['slug']
+                        )
+                    );
+                    if ( ! $slug_exists ) {
+                        $all_present = false;
+                        break;
+                    }
                 }
+                $rows_complete = $all_present;
             }
-            $rows_complete = $all_present;
         }
     }
 

@@ -873,13 +873,30 @@ class LEB_Database_Handler
      */
     public function create_or_repair_listings_table()
     {
+        global $wpdb;
+
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $sql = leb_get_listings_schema();
         dbDelta($sql);
+
         $status = leb_check_table_status($this->listings_table);
         if (! $status['exists']) {
             return new WP_Error('leb_listings_table_create_failed', __('Listings table could not be created. Check database permissions.', 'listing-engine-backend'));
         }
+
+        // Fallback explicit column migration in case dbDelta() skipped ALTERs on strict MySQL.
+        $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$this->listings_table}`", 0);
+        if (is_array($columns)) {
+            $wpdb->query("ALTER TABLE `{$this->listings_table}` MODIFY COLUMN `host_id` bigint(20) UNSIGNED DEFAULT NULL");
+
+            if (! in_array('host_email', $columns, true)) {
+                $wpdb->query("ALTER TABLE `{$this->listings_table}` ADD COLUMN `host_email` varchar(255) DEFAULT NULL AFTER `status`");
+            }
+            if (! in_array('host_mobile_number', $columns, true)) {
+                $wpdb->query("ALTER TABLE `{$this->listings_table}` ADD COLUMN `host_mobile_number` varchar(50) DEFAULT NULL AFTER `host_email`");
+            }
+        }
+
         return true;
     }
 
@@ -1226,7 +1243,8 @@ class LEB_Database_Handler
         );
 
         if (false === $inserted) {
-            return new WP_Error('leb_listing_insert_failed', __('Failed to create the listing.', 'listing-engine-backend'));
+            $db_error = ! empty($wpdb->last_error) ? ' (' . $wpdb->last_error . ')' : '';
+            return new WP_Error('leb_listing_insert_failed', __('Failed to create the listing.', 'listing-engine-backend') . $db_error);
         }
 
         $listing_id = (int) $wpdb->insert_id;
@@ -1313,7 +1331,8 @@ class LEB_Database_Handler
         );
 
         if (false === $updated) {
-            return new WP_Error('leb_listing_update_failed', __('Failed to update the listing.', 'listing-engine-backend'));
+            $db_error = ! empty($wpdb->last_error) ? ' (' . $wpdb->last_error . ')' : '';
+            return new WP_Error('leb_listing_update_failed', __('Failed to update the listing.', 'listing-engine-backend') . $db_error);
         }
 
         // Update images: delete existing row, insert fresh.
